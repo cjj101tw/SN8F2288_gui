@@ -1,7 +1,7 @@
 #pragma once
-
 #include <cstdint>
 #include <cstddef>
+#include <cstring>
 
 template<class T>
 struct ArrayFunctions
@@ -51,7 +51,7 @@ class BaseArray
 public:
     BaseArray()
     {
-        memset(data, 0, sizeof(data));
+        std::memset(data, 0, sizeof(data));
     }
 
     virtual T get(uint16_t index)
