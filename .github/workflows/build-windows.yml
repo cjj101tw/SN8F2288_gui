@@ -1,0 +1,84 @@
+
+name: Build Windows Portable EXE
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'src/**'
+      - '.gitmodules'
+      - '.github/workflows/build-windows.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout source and submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Install Qt 5.15.2 MinGW 8.1.0 x64
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '5.15.2'
+          host: windows
+          target: desktop
+          arch: win64_mingw81
+          tools: 'tools_mingw,8.1.0-1-202004170606,qt.tools.win64_mingw810'
+          add-tools-to-path: true
+
+      - name: Verify build tools
+        shell: pwsh
+        run: |
+          qmake -v
+          (Get-Command mingw32-make).Source
+          (Get-Command g++).Source
+          (Get-Command windeployqt).Source
+
+      - name: Build Release executable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (!(Test-Path 'src/Utf8Ini/Utf8Ini.h')) {
+            throw 'Utf8Ini submodule was not checked out.'
+          }
+          New-Item -ItemType Directory -Force -Path 'build' | Out-Null
+          Push-Location 'build'
+          try {
+            qmake ../src/SN8F2288.pro 'CONFIG+=release'
+            if ($LASTEXITCODE -ne 0) { throw "qmake failed: $LASTEXITCODE" }
+            mingw32-make -j2
+            if ($LASTEXITCODE -ne 0) { throw "mingw32-make failed: $LASTEXITCODE" }
+          }
+          finally { Pop-Location }
+          if (!(Test-Path 'build/SN8F2288.exe')) {
+            throw 'SN8F2288.exe was not produced.'
+          }
+
+      - name: Assemble portable folder
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $PWD 'portable/SN8F2288'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          Copy-Item 'build/SN8F2288.exe' $out
+          windeployqt --release --compiler-runtime --dir $out (Join-Path $out 'SN8F2288.exe')
+          if ($LASTEXITCODE -ne 0) { throw "windeployqt failed: $LASTEXITCODE" }
+          Copy-Item 'sn8f2288.cfg' $out -ErrorAction SilentlyContinue
+          @'
+          SN8F2288 GUI portable build
+          Run SN8F2288.exe. Qt runtime DLLs and the Windows platform plugin are bundled.
+          '@ | Set-Content (Join-Path $out 'README-PORTABLE.txt') -Encoding UTF8
+
+      - name: Upload portable ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: SN8F2288-Windows-x64-Portable
+          path: portable/SN8F2288/
+          if-no-files-found: error
+          retention-days: 30
